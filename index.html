@@ -310,12 +310,10 @@
 
 // === SUPABASE CONFIG ===
 // Create a free project at https://supabase.com → Settings → API
-const SUPABASE_URL = 'https://YOUR_PROJECT_ID.supabase.co';
-const SUPABASE_ANON_KEY = 'YOUR_ANON_KEY';
-const supabase = (typeof supabase !== 'undefined' && SUPABASE_URL.includes('YOUR_PROJECT')) 
-  ? null 
-  : window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-const USE_SUPABASE = !!supabase;
+const SUPABASE_URL = 'https://dhsukoeqbivmcxaxsnkv.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_zu4Fo1f-wG0QzyHQUlxUYg_TRlAy9B5';
+const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const USE_SUPABASE = true;
 
 const accounts=[{name:"Chase Checking",type:"Debit / Checking",balance:8420},{name:"Ally Savings",type:"Savings",balance:24500},{name:"Capital One Venture",type:"Credit Card",balance:-2840},{name:"Amex Gold",type:"Credit Card",balance:-1560},{name:"Vanguard Brokerage",type:"Investments",balance:96200},{name:"Student Loan (Nelnet)",type:"Loan",balance:-18700},{name:"Car Loan",type:"Loan",balance:-18670}];
 let budgets=[{category:"Housing",budgeted:2000,spent:1850},{category:"Food",budgeted:500,spent:412},{category:"Transport",budgeted:250,spent:186},{category:"Shopping",budgeted:300,spent:156},{category:"Subscriptions",budgeted:80,spent:47}];
