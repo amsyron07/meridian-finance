@@ -382,17 +382,35 @@ const savedEmail=safeGet('briefEmail');if(savedEmail)document.getElementById('br
 const savedUser=safeGet('userEmail');if(savedUser){document.getElementById('loginEmail').value=savedUser;document.getElementById('userBadge').textContent=savedUser.split('@')[0];}
 new Sortable(document.getElementById('dashboard'),{animation:180,handle:'.drag-handle',onEnd:saveLayout});
 
+function showGateError(msg){
+  const el = document.getElementById('gateError');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+function clearGateError(){
+  document.getElementById('gateError').classList.add('hidden');
+}
 function signIn(){
+  clearGateError();
   const email = document.getElementById('gateEmail').value.trim();
   const pass = document.getElementById('gatePassword').value;
-  if(!email){ document.getElementById('gateError').classList.remove('hidden'); return; }
-  safeSet('meridian-user', email);
-  document.getElementById('signinGate').classList.add('hidden');
-  document.getElementById('appShell').classList.remove('hidden');
-  document.getElementById('userBadge').textContent = email.split('@')[0];
-  // Per-user key prefix for future isolation
-  window.currentUser = email;
+  if(!email){ showGateError('Please enter your email.'); return; }
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ showGateError('Please enter a valid email address.'); return; }
+  if(!pass){ showGateError('Please enter a password.'); return; }
+  if(pass.length < 4){ showGateError('Password must be at least 4 characters.'); return; }
+  try {
+    safeSet('meridian-user', email);
+    document.getElementById('signinGate').classList.add('hidden');
+    document.getElementById('appShell').classList.remove('hidden');
+    document.getElementById('userBadge').textContent = email.split('@')[0];
+    window.currentUser = email;
+  } catch(e) {
+    showGateError('Something went wrong. Please try again.');
+  }
 }
+// Clear error on input
+document.getElementById('gateEmail')?.addEventListener('input', clearGateError);
+document.getElementById('gatePassword')?.addEventListener('input', clearGateError);
 function signOut(){
   safeRemove('meridian-user');
   location.reload();
