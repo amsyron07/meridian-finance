@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Meridian — Unified Finance OS</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -306,6 +307,16 @@
 </div>
 
 <script>
+
+// === SUPABASE CONFIG ===
+// Create a free project at https://supabase.com → Settings → API
+const SUPABASE_URL = 'https://YOUR_PROJECT_ID.supabase.co';
+const SUPABASE_ANON_KEY = 'YOUR_ANON_KEY';
+const supabase = (typeof supabase !== 'undefined' && SUPABASE_URL.includes('YOUR_PROJECT')) 
+  ? null 
+  : window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const USE_SUPABASE = !!supabase;
+
 const accounts=[{name:"Chase Checking",type:"Debit / Checking",balance:8420},{name:"Ally Savings",type:"Savings",balance:24500},{name:"Capital One Venture",type:"Credit Card",balance:-2840},{name:"Amex Gold",type:"Credit Card",balance:-1560},{name:"Vanguard Brokerage",type:"Investments",balance:96200},{name:"Student Loan (Nelnet)",type:"Loan",balance:-18700},{name:"Car Loan",type:"Loan",balance:-18670}];
 let budgets=[{category:"Housing",budgeted:2000,spent:1850},{category:"Food",budgeted:500,spent:412},{category:"Transport",budgeted:250,spent:186},{category:"Shopping",budgeted:300,spent:156},{category:"Subscriptions",budgeted:80,spent:47}];
 const goals=[{name:"Emergency Fund",target:25000,current:24500},{name:"Pay off Student Loan",target:18700,current:18700},{name:"House Down Payment",target:80000,current:32000}];
@@ -464,7 +475,7 @@ function showGateError(msg){
 function clearGateError(){
   document.getElementById('gateError').classList.add('hidden');
 }
-function signIn(){
+async function signIn(){
   clearGateError();
   const email = document.getElementById('gateEmail').value.trim();
   const pass = document.getElementById('gatePassword').value;
@@ -472,20 +483,24 @@ function signIn(){
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ showGateError('Please enter a valid email address.'); return; }
   if(!pass){ showGateError('Please enter a password.'); return; }
   if(pass.length < 4){ showGateError('Password must be at least 4 characters.'); return; }
-  try {
-    safeSetRaw('meridian-user', email);
-    document.getElementById('signinGate').classList.add('hidden');
-    document.getElementById('appShell').classList.remove('hidden');
-    document.getElementById('userBadge').textContent = email.split('@')[0];
-    window.currentUser = email;
-  } catch(e) {
-    showGateError('Something went wrong. Please try again.');
+  if(USE_SUPABASE){
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password: pass });
+    if(error){ showGateError(error.message); return; }
+    finishAuth(email);
+  } else {
+    try {
+      safeSetRaw('meridian-user', email);
+      finishAuth(email);
+    } catch(e) {
+      showGateError('Something went wrong. Please try again.');
+    }
   }
 }
 // Clear error on input
 document.getElementById('gateEmail')?.addEventListener('input', clearGateError);
 document.getElementById('gatePassword')?.addEventListener('input', clearGateError);
-function signOut(){
+async function signOut(){
+  if(USE_SUPABASE) await supabase.auth.signOut();
   safeRemoveRaw('meridian-user');
   location.reload();
 }
@@ -500,20 +515,27 @@ function setGateMode(mode){
   clearGateError();
 }
 function handleGate(){ if(gateMode==='create') createAccount(); else signIn(); }
-function createAccount(){
+async function createAccount(){
   clearGateError();
   const email = document.getElementById('gateEmail').value.trim();
   const pass = document.getElementById('gatePassword').value;
   if(!email){ showGateError('Please enter your email.'); return; }
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ showGateError('Please enter a valid email address.'); return; }
   if(pass.length < 6){ showGateError('Password must be at least 6 characters.'); return; }
-  const users = JSON.parse(safeGetRaw('meridian-users')||'{}');
-  if(users[email]){ showGateError('Account already exists. Sign in instead.'); return; }
-  users[email] = { created: Date.now() };
-  safeSetRaw('meridian-users', JSON.stringify(users));
-  trackMetric('signup');
-  safeSetRaw('meridian-user', email);
-  finishAuth(email);
+  if(USE_SUPABASE){
+    const { data, error } = await supabase.auth.signUp({ email, password: pass });
+    if(error){ showGateError(error.message); return; }
+    trackMetric('signup');
+    finishAuth(email);
+  } else {
+    const users = JSON.parse(safeGetRaw('meridian-users')||'{}');
+    if(users[email]){ showGateError('Account already exists. Sign in instead.'); return; }
+    users[email] = { created: Date.now() };
+    safeSetRaw('meridian-users', JSON.stringify(users));
+    trackMetric('signup');
+    safeSetRaw('meridian-user', email);
+    finishAuth(email);
+  }
 }
 function finishAuth(email){
   document.getElementById('signinGate').classList.add('hidden');
@@ -559,7 +581,14 @@ function trackMetric(type){
   safeSetRaw('meridian-metrics', JSON.stringify(m));
 }
 
-function checkAuth(){
+async function checkAuth(){
+  if(USE_SUPABASE){
+    const { data: { session } } = await supabase.auth.getSession();
+    if(session?.user){
+      finishAuth(session.user.email);
+      return;
+    }
+  }
   const user = safeGetRaw('meridian-user');
   if(user){
     document.getElementById('signinGate').classList.add('hidden');
