@@ -202,7 +202,18 @@
   <!-- INSIGHTS / HOUSEHOLD / SECURITY (compact) -->
   <div id="page-insights" class="page"><div class="glass p-6"><h2 class="text-xl font-semibold mb-3">AI Insights</h2><div class="space-y-2 text-sm" style="color:var(--muted)"><p>• Shopping rising — consider a hard cap.</p><p>• Emergency fund nearly complete.</p><p>• Highest-interest debt: Capital One Venture.</p></div></div></div>
   <div id="page-household" class="page"><div class="glass p-6 max-w-lg"><h2 class="text-xl font-semibold mb-3">Household</h2><div class="field-row"><input type="email" placeholder="partner@email.com" class="flex-1" id="hhEmail"><button class="btn btn-accent px-4 py-2 text-sm">Invite</button></div></div></div>
-  <div id="page-security" class="page"><div class="glass p-6"><h2 class="text-xl font-semibold mb-3">Security</h2><p class="text-sm" style="color:var(--muted)">Local prototype. Production: AES-256, TLS 1.3, KMS tokens, MFA, SOC 2. Credentials never touch Meridian.</p></div></div>
+  <div id="page-security" class="page"><div class="glass p-6 space-y-3">
+  <h2 class="text-xl font-semibold">Security & Multi-User</h2>
+  <p class="text-sm" style="color:var(--muted)">This prototype isolates data per signed-in email in localStorage. No bank credentials are ever stored or transmitted.</p>
+  <ul class="text-sm space-y-1" style="color:var(--muted)">
+    <li>✓ Per-user data isolation (keyed by email)</li>
+    <li>✓ No real account numbers or tokens in the browser</li>
+    <li>✓ Production target: AES-256 at rest, TLS 1.3, KMS-managed Plaid tokens, MFA, SOC 2, FAPI 2.0</li>
+    <li>✓ Multi-institution Open Banking (Plaid / equivalent) — credentials stay with the bank</li>
+    <li>✓ Session is local only; Sign Out clears the active user</li>
+  </ul>
+  <p class="text-xs text-amber-300">For real money movement a secure backend is required. This frontend never holds bank secrets.</p>
+</div></div>
 
   <!-- CREDIT with trend -->
   <div id="page-credit" class="page">
@@ -279,9 +290,13 @@ const transactions=[{date:"Dec 20",merchant:"Whole Foods",category:"Food",amount
 const holdings=[{ticker:"VTI",name:"US Total Market",value:48200,pct:50},{ticker:"VXUS",name:"International",value:17300,pct:18},{ticker:"BND",name:"Bonds",value:13500,pct:14},{ticker:"Cash",name:"Sweep",value:9620,pct:10}];
 let spendingChart,budgetPie,creditChart;
 
-function safeGet(key){try{return localStorage.getItem(key);}catch(e){return null;}}
-function safeSet(key,val){try{localStorage.setItem(key,val);}catch(e){}}
-function safeRemove(key){try{localStorage.removeItem(key);}catch(e){}}
+function userKey(key){const u=window.currentUser||safeGetRaw('meridian-user')||'guest';return 'm:'+u+':'+key;}
+function safeGetRaw(key){try{return localStorage.getItem(key);}catch(e){return null;}}
+function safeSetRaw(key,val){try{localStorage.setItem(key,val);}catch(e){}}
+function safeRemoveRaw(key){try{localStorage.removeItem(key);}catch(e){}}
+function safeGet(key){try{return localStorage.getItem(userKey(key));}catch(e){return null;}}
+function safeSet(key,val){try{localStorage.setItem(userKey(key),val);}catch(e){}}
+function safeRemove(key){try{localStorage.removeItem(userKey(key));}catch(e){}}
 
 function renderAccountsMini(){document.getElementById('accountsTableMini').innerHTML=accounts.map(a=>`<tr class="border-b" style="border-color:var(--border)"><td class="py-2 font-medium">${a.name}</td><td class="py-2" style="color:var(--muted)">${a.type}</td><td class="py-2 text-right ${a.balance<0?'text-red-400':''}">${a.balance<0?'-':''}$${Math.abs(a.balance).toLocaleString()}</td></tr>`).join('');}
 function renderAccountsFull(){document.getElementById('accountsTableFull').innerHTML=accounts.map(a=>`<tr class="border-b" style="border-color:var(--border)"><td class="py-3 font-medium">${a.name}</td><td class="py-3" style="color:var(--muted)">${a.type}</td><td class="py-3 text-right font-medium ${a.balance<0?'text-red-400':''}">${a.balance<0?'-':''}$${Math.abs(a.balance).toLocaleString()}</td></tr>`).join('');}
@@ -305,8 +320,16 @@ function removeBudget(i){budgets.splice(i,1);renderBudgetEditor();updateBudgetSi
 function applyBudgets(){
   document.querySelectorAll('.cat-name').forEach(inp=>{const i=inp.dataset.idx;if(budgets[i])budgets[i].category=inp.value||'Untitled';});
   document.querySelectorAll('.cat-amount').forEach(inp=>{const i=inp.dataset.idx;if(budgets[i])budgets[i].budgeted=parseFloat(inp.value)||0;});
+  // lock inputs after save
+  document.querySelectorAll('.cat-name, .cat-amount, #monthlyIncome').forEach(el=>{el.disabled=true;el.classList.add('locked');});
   renderBudgets();updateBudgetSimulation();updateSpendingChart();
-  document.getElementById('budgetSimResult').textContent='Budgets applied and dashboard pie chart synced.';
+  safeSet('budgets', JSON.stringify(budgets));
+  safeSet('monthlyIncome', document.getElementById('monthlyIncome').value);
+  document.getElementById('budgetSimResult').innerHTML='Budgets saved and locked. <button class="edit-btn ml-2" onclick="unlockBudgets()">Edit</button>';
+}
+function unlockBudgets(){
+  document.querySelectorAll('.cat-name, .cat-amount, #monthlyIncome').forEach(el=>{el.disabled=false;el.classList.remove('locked');});
+  document.getElementById('budgetSimResult').textContent='Editing unlocked.';
 }
 function updateBudgetSimulation(){
   const income=parseFloat(document.getElementById('monthlyIncome').value)||0;
@@ -339,11 +362,38 @@ function generateDailyBrief(){
   const m=document.getElementById('briefModal');m.classList.remove('hidden');m.classList.add('flex');
 }
 function closeBrief(){const m=document.getElementById('briefModal');m.classList.add('hidden');m.classList.remove('flex');}
-function simulateGoal(){const extra=parseFloat(document.getElementById('extraPay').value)||0;document.getElementById('simResult').textContent=`With $${extra}/mo extra, student loan pays off faster (illustrative).`;}
+function simulateGoal(){
+  const extra=parseFloat(document.getElementById('extraPay').value)||0;
+  const balance=18700, rate=0.068/12, basePay=280;
+  const pay=basePay+extra;
+  if(pay<=balance*rate){document.getElementById('simResult').textContent='Payment too low to pay off (interest exceeds payment).';return;}
+  let b=balance, months=0;
+  while(b>0 && months<600){b=b*(1+rate)-pay;months++;}
+  const years=(months/12).toFixed(1);
+  const interest=Math.max(0, (pay*months)-balance);
+  document.getElementById('simResult').innerHTML=`<strong>Realistic amortization</strong><br>Balance $${balance.toLocaleString()} @ 6.8% APR<br>Payment $${pay}/mo → paid off in ${months} months (~${years} years)<br>Total interest ≈ $${Math.round(interest).toLocaleString()}`;
+}
 function openNewAccount(type){alert(`Simulated: Opening new ${type} account.`);}
 function openBrokerage(){alert('Simulated: Opening brokerage account.');}
 function startInvesting(){const amt=prompt('Amount to invest ($)?','500');if(amt)document.getElementById('investResult').textContent=`Simulated investment of $${amt}.`;}
-function simulatePlaid(){document.getElementById('plaidStatus').classList.remove('hidden');}
+let linkedBanks = JSON.parse(safeGet('linkedBanks')||'[]');
+function simulatePlaid(){
+  const bank = prompt('Bank name to connect (e.g. Chase, Ally, Vanguard, Capital One)?','Chase');
+  if(!bank) return;
+  if(!linkedBanks.includes(bank)) linkedBanks.push(bank);
+  safeSet('linkedBanks', JSON.stringify(linkedBanks));
+  const el = document.getElementById('plaidStatus');
+  el.classList.remove('hidden');
+  el.innerHTML = 'Connected: ' + linkedBanks.map(b=>`<span class="inline-block bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded text-xs mr-1">${b}</span>`).join('');
+}
+function loadLinkedBanks(){
+  linkedBanks = JSON.parse(safeGet('linkedBanks')||'[]');
+  if(linkedBanks.length){
+    const el = document.getElementById('plaidStatus');
+    el.classList.remove('hidden');
+    el.innerHTML = 'Connected: ' + linkedBanks.map(b=>`<span class="inline-block bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded text-xs mr-1">${b}</span>`).join('');
+  }
+}
 function exportCSV(){const rows=[['Date','Merchant','Category','Amount'],...transactions.map(t=>[t.date,t.merchant,t.category,t.amount])];const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([rows.map(r=>r.join(',')).join('\n')],{type:'text/csv'}));a.download='meridian.csv';a.click();}
 function toggleLock(id,btn){const el=document.getElementById(id);if(el.disabled){el.disabled=false;el.classList.remove('locked');btn.textContent='Lock';}else{el.disabled=true;el.classList.add('locked');btn.textContent='Edit';}}
 function saveBriefPrefs(){
@@ -399,7 +449,7 @@ function signIn(){
   if(!pass){ showGateError('Please enter a password.'); return; }
   if(pass.length < 4){ showGateError('Password must be at least 4 characters.'); return; }
   try {
-    safeSet('meridian-user', email);
+    safeSetRaw('meridian-user', email);
     document.getElementById('signinGate').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
     document.getElementById('userBadge').textContent = email.split('@')[0];
@@ -412,11 +462,11 @@ function signIn(){
 document.getElementById('gateEmail')?.addEventListener('input', clearGateError);
 document.getElementById('gatePassword')?.addEventListener('input', clearGateError);
 function signOut(){
-  safeRemove('meridian-user');
+  safeRemoveRaw('meridian-user');
   location.reload();
 }
 function checkAuth(){
-  const user = safeGet('meridian-user');
+  const user = safeGetRaw('meridian-user');
   if(user){
     document.getElementById('signinGate').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
@@ -426,6 +476,7 @@ function checkAuth(){
 }
 
 checkAuth();
+loadLinkedBanks();
 
 const METRICS = [
   {id:'networth',title:'Net Worth',value:'$142,850',sub:'▲ 4.2% this month',color:'text-emerald-400'},
