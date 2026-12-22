@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Meridian — Unified Finance OS</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -306,14 +305,25 @@
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 
 // === SUPABASE CONFIG ===
-// Create a free project at https://supabase.com → Settings → API
 const SUPABASE_URL = 'https://dhsukoeqbivmcxaxsnkv.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_zu4Fo1f-wG0QzyHQUlxUYg_TRlAy9B5';
-const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-const USE_SUPABASE = true;
+let supabase = null;
+let USE_SUPABASE = false;
+try {
+  if (window.supabase && typeof window.supabase.createClient === 'function') {
+    supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    USE_SUPABASE = true;
+  } else {
+    console.warn('Supabase library not loaded');
+  }
+} catch (e) {
+  console.error('Supabase init failed', e);
+  USE_SUPABASE = false;
+}
 
 const accounts=[{name:"Chase Checking",type:"Debit / Checking",balance:8420},{name:"Ally Savings",type:"Savings",balance:24500},{name:"Capital One Venture",type:"Credit Card",balance:-2840},{name:"Amex Gold",type:"Credit Card",balance:-1560},{name:"Vanguard Brokerage",type:"Investments",balance:96200},{name:"Student Loan (Nelnet)",type:"Loan",balance:-18700},{name:"Car Loan",type:"Loan",balance:-18670}];
 let budgets=[{category:"Housing",budgeted:2000,spent:1850},{category:"Food",budgeted:500,spent:412},{category:"Transport",budgeted:250,spent:186},{category:"Shopping",budgeted:300,spent:156},{category:"Subscriptions",budgeted:80,spent:47}];
@@ -481,10 +491,14 @@ async function signIn(){
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ showGateError('Please enter a valid email address.'); return; }
   if(!pass){ showGateError('Please enter a password.'); return; }
   if(pass.length < 4){ showGateError('Password must be at least 4 characters.'); return; }
-  if(USE_SUPABASE){
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password: pass });
-    if(error){ showGateError(error.message); return; }
-    finishAuth(email);
+  if(USE_SUPABASE && supabase){
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password: pass });
+      if(error){ showGateError(error.message || 'Sign in failed'); return; }
+      finishAuth(email);
+    } catch(e){
+      showGateError(e.message || 'Could not reach Supabase. Try again.');
+    }
   } else {
     try {
       safeSetRaw('meridian-user', email);
@@ -506,10 +520,14 @@ async function signOut(){
 let gateMode = 'create';
 function setGateMode(mode){
   gateMode = mode;
-  document.getElementById('gateTitle').textContent = mode==='create' ? 'Create your account' : 'Sign in to continue';
-  document.getElementById('gateAction').textContent = mode==='create' ? 'Create Account' : 'Sign In';
-  document.getElementById('tabCreate').className = mode==='create' ? 'flex-1 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-300' : 'flex-1 py-1.5 rounded-lg text-zinc-400';
-  document.getElementById('tabSignin').className = mode==='signin' ? 'flex-1 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-300' : 'flex-1 py-1.5 rounded-lg text-zinc-400';
+  const title = document.getElementById('gateTitle');
+  const action = document.getElementById('gateAction');
+  const tabC = document.getElementById('tabCreate');
+  const tabS = document.getElementById('tabSignin');
+  if(title) title.textContent = mode==='create' ? 'Create your account' : 'Sign in to continue';
+  if(action) action.textContent = mode==='create' ? 'Create Account' : 'Sign In';
+  if(tabC) tabC.className = mode==='create' ? 'flex-1 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-300 font-medium' : 'flex-1 py-1.5 rounded-lg text-zinc-400';
+  if(tabS) tabS.className = mode==='signin' ? 'flex-1 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-300 font-medium' : 'flex-1 py-1.5 rounded-lg text-zinc-400';
   clearGateError();
 }
 function handleGate(){ if(gateMode==='create') createAccount(); else signIn(); }
@@ -520,11 +538,20 @@ async function createAccount(){
   if(!email){ showGateError('Please enter your email.'); return; }
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ showGateError('Please enter a valid email address.'); return; }
   if(pass.length < 6){ showGateError('Password must be at least 6 characters.'); return; }
-  if(USE_SUPABASE){
-    const { data, error } = await supabase.auth.signUp({ email, password: pass });
-    if(error){ showGateError(error.message); return; }
-    trackMetric('signup');
-    finishAuth(email);
+  if(USE_SUPABASE && supabase){
+    try {
+      const { data, error } = await supabase.auth.signUp({ email, password: pass });
+      if(error){ showGateError(error.message || 'Sign up failed'); return; }
+      if(data?.user && !data.session){
+        showGateError('Account created. Check your email to confirm, then sign in.');
+        setGateMode('signin');
+        return;
+      }
+      trackMetric('signup');
+      finishAuth(email);
+    } catch(e){
+      showGateError(e.message || 'Could not reach Supabase. Try again.');
+    }
   } else {
     const users = JSON.parse(safeGetRaw('meridian-users')||'{}');
     if(users[email]){ showGateError('Account already exists. Sign in instead.'); return; }
